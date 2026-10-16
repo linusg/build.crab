@@ -85,7 +85,7 @@ const CargoConfig = struct {
 /// Use `args.target` to specify the target for cross-compilation.
 /// Use `args.optimize` to set the optimization level of `build_crab` binaries.
 pub fn addCargoBuild(b: *std.Build, config: CargoConfig, args: anytype) std.Build.LazyPath {
-    const dep_args = overrideTargetUserInput(args);
+    const dep_args = overrideTargetUserInput(b, args);
     const build_crab_dep = b.dependencyFromBuildZig(@This(), dep_args);
     const build_crab = b.addRunArtifact(build_crab_dep.artifact("build_crab"));
 
@@ -109,7 +109,7 @@ pub fn addCargoBuild(b: *std.Build, config: CargoConfig, args: anytype) std.Buil
             build_crab.addArg(config.rust_target.value);
         },
         .override => {
-            var zig_target = targetFromUserInputOptions(args);
+            var zig_target = targetFromUserInputOptions(b, args);
             if (zig_target.os.tag == .windows) {
                 zig_target.abi = .gnu;
             }
@@ -143,14 +143,13 @@ const StaticlibConfig = struct {
     rust_target: CargoConfig.Target = .{ .override = .{} },
 };
 
-fn targetFromUserInputOptions(args: anytype) std.Target {
+fn targetFromUserInputOptions(b: *std.Build, args: anytype) std.Target {
     const info = @typeInfo(@TypeOf(args)).@"struct";
     inline for (info.field_names) |field_name| {
         const v = @field(args, field_name);
         const T = @TypeOf(v);
         switch (T) {
-            std.Target.Query => return std.zig.system.resolveTargetQuery(v) catch
-                @panic("failed to resolve target query"),
+            std.Target.Query => return b.resolveTargetQuery(v).result,
             std.Build.ResolvedTarget => return v.result,
             else => {},
         }
@@ -159,22 +158,18 @@ fn targetFromUserInputOptions(args: anytype) std.Target {
     return @import("builtin").target;
 }
 
-fn overrideTargetUserInput(args: anytype) @TypeOf(args) {
+fn overrideTargetUserInput(b: *std.Build, args: anytype) @TypeOf(args) {
     var new_args = args;
-    const host_target = @import("builtin").target;
     const info = @typeInfo(@TypeOf(args)).@"struct";
     inline for (info.field_names, info.field_types) |field_name, field_type| {
         const v = &@field(new_args, field_name);
         const T = field_type;
         switch (T) {
             std.Target.Query => {
-                v.* = std.Target.Query.fromTarget(&host_target);
+                v.* = b.graph.host.query;
             },
             std.Build.ResolvedTarget => {
-                v.* = .{
-                    .query = std.Target.Query.fromTarget(&host_target),
-                    .result = host_target,
-                };
+                v.* = b.graph.host;
             },
             else => {},
         }

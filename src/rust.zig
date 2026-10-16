@@ -15,20 +15,21 @@ pub const Target = struct {
         };
     }
 
-    pub fn fromQuery(io: std.Io, query: std.Target.Query) !Target {
-        const target = try std.zig.system.resolveTargetQuery(io, query);
+    pub fn fromQuery(io: std.Io, arena: std.mem.Allocator, query: std.Target.Query) !Target {
+        var diags: std.zig.system.ResolveTargetDiagnostics = .none;
+        const target = try std.zig.system.resolveTargetQuery(io, arena, query, &diags);
         return fromZig(target);
     }
 
-    pub fn fromArchOsAbi(io: std.Io, arch_os_abi: []const u8) !Target {
+    pub fn fromArchOsAbi(io: std.Io, arena: std.mem.Allocator, arch_os_abi: []const u8) !Target {
         const query = try std.Target.Query.parse(.{
             .arch_os_abi = arch_os_abi,
         });
-        return fromQuery(io, query);
+        return fromQuery(io, arena, query);
     }
 
     pub fn format(self: Target, writer: *std.Io.Writer) !void {
-        if (self.arch == .wasm32 and (self.os == .wasip1 or self.os == .wasip2)) {
+        if (self.arch == .wasm32 and (self.os == .wasip1 or self.os == .wasip2 or self.os == .wasip3)) {
             try writer.print("{f}-{f}", .{ self.arch, self.os });
         } else if (self.env == .none) {
             try writer.print("{f}-{f}-{f}", .{ self.arch, self.vendor, self.os });
@@ -65,6 +66,7 @@ pub const Arch = union(enum) {
     i386,
     i586,
     i686,
+    loongarch32,
     loongarch64,
     m68k,
     mips,
@@ -118,7 +120,7 @@ pub const Arch = union(enum) {
     pub fn fromZig(target: std.Target) error{Unsupported}!Arch {
         return switch (target.cpu.arch) {
             .aarch64 => .aarch64,
-            .aarch64_be => .aarch64_be,
+            .aarch64be => .aarch64_be,
             .arm => .arm,
             .armeb => .armeb,
             .avr => .avr,
@@ -126,12 +128,31 @@ pub const Arch = union(enum) {
             .bpfel => .bpfel,
             .csky => .csky,
             .hexagon => .hexagon,
+            .loongarch32 => .loongarch32,
             .loongarch64 => .loongarch64,
             .m68k => .m68k,
-            .mips => .mips,
-            .mips64 => .mips64,
-            .mips64el => .mips64el,
-            .mipsel => .mipsel,
+            .mips,
+            .mipsf32,
+            .mipsf64,
+            .mipsf64n8,
+            .mipsn8,
+            => .mips,
+            .mipsel,
+            .mipsf32el,
+            .mipsf64el,
+            .mipsf64n8el,
+            .mipsn8el,
+            => .mipsel,
+            .mipsr6 => .mipsisa32r6,
+            .mipsr6el => .mipsisa32r6el,
+            .mips64,
+            .mips64n8,
+            => .mips64,
+            .mips64el,
+            .mips64n8el,
+            => .mips64el,
+            .mips64r6 => .mipsisa64r6,
+            .mips64r6el => .mipsisa64r6el,
             .msp430 => .msp430,
             .nvptx64 => .nvptx64,
             .powerpc => .powerpc,
@@ -178,7 +199,10 @@ pub const Arch = union(enum) {
             .x86_64 => .x86_64,
             .xtensa => .xtensa,
 
-            // .amdgcn, .arc, .thumb, .thumbeb, .kalimba, .lanai, .loongarch32, .nvptx, .powerpcle, .propeller, .spirv, .spirv32, .spirv64, .ve, .xcore
+            // .alpha, .amdgcn, .arc, .arceb, .ez80, .hppa, .hppa64, .kvx, .lanai, .m88k,
+            // .microblaze, .microblazeel, .nvptx, .or1k, .powerpcle, .propeller, .riscv32be,
+            // .riscv64be, .sh, .sheb, .spork8, .spirv32, .spirv64, .thumb, .thumbeb, .ve,
+            // .x86_16, .x86c16, .xcore, .xtensaeb, .z80
             else => error.Unsupported,
         };
     }
@@ -269,6 +293,7 @@ pub const Os = union(enum) {
     vxworks,
     wasip1,
     wasip2,
+    wasip3,
     watchos,
     windows,
     xous,
@@ -292,12 +317,13 @@ pub const Os = union(enum) {
             .cuda => .cuda,
             .tvos => .tvos,
             .watchos => .watchos,
-            .hermit => .hermit,
             .hurd => .hurd,
             .wasi => if (os.version_range.semver.includesVersion(.{ .major = 0, .minor = 1, .patch = 0 }))
                 .wasip1
             else if (os.version_range.semver.includesVersion(.{ .major = 0, .minor = 2, .patch = 0 }))
                 .wasip2
+            else if (os.version_range.semver.includesVersion(.{ .major = 0, .minor = 3, .patch = 0 }))
+                .wasip3
             else
                 error.Unsupported,
             .emscripten => .emscripten,
@@ -307,10 +333,10 @@ pub const Os = union(enum) {
             .visionos => .visionos,
 
             // No longer supported by Zig
-            // .aix, .solaris
+            // .aix, .hermit, .solaris
 
             // Not supported by Rust
-            // .contiki, .managarm, .plan9, .serenity, .driverkit, .@"3ds", .ps3, .ps4, .ps5, .psp, .vita, .amdhsa, .amdpal, .mesa3d, .nvcl, .opencl, .opengl, .vulkan, .tios
+            // .managarm, .plan9, .serenity, .driverkit, .maccatalyst, .@"3ds", .wiiu, .@"switch", .gba, .psx, .ps3, .ps4, .ps5, .psp, .vita, .amdhsa, .amdpal, .mesa3d, .nvcl, .opencl, .opengl, .vulkan, .tios, .ashetos
             else => error.Unsupported,
         };
     }
@@ -335,6 +361,7 @@ pub const Env = union(enum) {
     gnu,
     gnuabi64,
     gnuabiv2,
+    gnuabiv2hf,
     gnueabi,
     gnueabihf,
     gnullvm,
@@ -346,6 +373,7 @@ pub const Env = union(enum) {
     muslabi64,
     musleabi,
     musleabihf,
+    muslx32,
     none,
     ohos,
     @"preview1-threads",
@@ -368,43 +396,69 @@ pub const Env = union(enum) {
                         else => error.Unsupported,
                     };
                 if (target.os.tag == .maccatalyst) break :blk .macabi;
+                if (target.cpu.arch.isArm() and target.os.tag == .freestanding) break :blk .eabihf;
                 break :blk .none;
+            },
+            .sf => switch (target.cpu.arch) {
+                .arm, .armeb, .thumb, .thumbeb => .eabi,
+                .aarch64,
+                .aarch64be,
+                .loongarch32,
+                .loongarch64,
+                .s390x,
+                => .softfloat,
+                .riscv32,
+                .riscv32be,
+                .riscv64,
+                .riscv64be,
+                .sparc,
+                .sparc64,
+                => switch (target.ofmt) {
+                    .elf => .elf,
+                    else => .none,
+                },
+                else => .none,
             },
             .gnu => blk: {
                 // Rust only seems to have `-msvc` and `-gnullvm` for `aarch64-windows`
                 // https://doc.rust-lang.org/rustc/platform-support/pc-windows-gnullvm.html
                 if (target.cpu.arch == .aarch64 and
                     target.os.tag == .windows) break :blk .gnullvm;
+                if (target.cpu.arch.isArm()) break :blk .gnueabihf;
+                if (target.cpu.arch.isMips64()) break :blk .gnuabi64;
+                if (target.cpu.arch == .csky) break :blk .gnuabiv2hf;
                 break :blk .gnu;
             },
-            .gnuabi64 => .gnuabi64,
-            .gnueabi => .gnueabi,
-            .gnueabihf => .gnueabihf,
+            .gnusf => switch (target.cpu.arch) {
+                .arm, .armeb, .thumb, .thumbeb => .gnueabi,
+                .csky => .gnuabiv2,
+                else => error.Unsupported,
+            },
             .gnux32 => .gnux32,
-            .eabi => .eabi,
-            .eabihf => .eabihf,
+            .musl => blk: {
+                if (target.cpu.arch.isArm()) break :blk .musleabihf;
+                if (target.cpu.arch.isMips64()) break :blk .muslabi64;
+                break :blk .musl;
+            },
+            .muslsf => switch (target.cpu.arch) {
+                .arm, .armeb, .thumb, .thumbeb => .musleabi,
+                // Rust just uses `musl` instead of `musleabi`
+                .mips, .mipsel => .musl,
+                else => error.Unsupported,
+            },
+            .muslx32 => .muslx32,
             .android => switch (target.cpu.arch) {
                 .aarch64, .riscv64, .x86, .x86_64 => .android,
                 else => .androideabi,
             },
-            .androideabi => .androideabi,
-            .musl => .musl,
-            .muslabi64 => .muslabi64,
-            .musleabi => switch (target.cpu.arch) {
-                // Rust just uses `musl` instead of `musleabi`
-                .mips => .musl,
-                else => .musleabi,
-            },
-            .musleabihf => switch (target.cpu.arch) {
-                // Rust has hardfloat enabled for powerpc/musl
-                .powerpc => .musl,
-                else => .musleabihf,
-            },
             .msvc => .msvc,
-            .ohos => .ohos,
+            .ohos, .ohossf => .ohos,
             .simulator => .sim,
+            .f32, .call0 => .none,
+            .ilp32 => .gnu_ilp32,
 
-            // .code16, .itanium, .cygnus, .gnuabin32, .gnuf32, .gnusf, .gnu_ilp32, .ilp32, .muslabin32, .muslx32, .ohoseabi
+            // .n32, .n32f32, .n32sf, .x32, .x32sf, .gnuf32, .gnun32, .gnun32sf,
+            // .muslf32, .musln32, .musln32sf
             else => error.Unsupported,
         };
     }
@@ -420,41 +474,46 @@ pub const Env = union(enum) {
 test "tier 1" {
     const expectFmt = std.testing.expectFmt;
     const io = std.testing.io;
+    const gpa = std.testing.allocator;
+
+    var arena_state: std.heap.ArenaAllocator = .init(gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
 
     // https://doc.rust-lang.org/rustc/platform-support.html#tier-1-with-host-tools
 
     {
-        const target = try Target.fromArchOsAbi(io, "aarch64-macos");
+        const target = try Target.fromArchOsAbi(io, arena, "aarch64-macos");
         try expectFmt("aarch64-apple-darwin", "{f}", .{target});
     }
 
     {
-        const target = try Target.fromArchOsAbi(io, "aarch64-linux-gnu");
+        const target = try Target.fromArchOsAbi(io, arena, "aarch64-linux-gnu");
         try expectFmt("aarch64-unknown-linux-gnu", "{f}", .{target});
     }
 
     {
-        const target = try Target.fromArchOsAbi(io, "x86_64-macos");
+        const target = try Target.fromArchOsAbi(io, arena, "x86_64-macos");
         try expectFmt("x86_64-apple-darwin", "{f}", .{target});
     }
 
     {
-        const target = try Target.fromArchOsAbi(io, "x86_64-linux-gnu");
+        const target = try Target.fromArchOsAbi(io, arena, "x86_64-linux-gnu");
         try expectFmt("x86_64-unknown-linux-gnu", "{f}", .{target});
     }
 
     {
-        const target = try Target.fromArchOsAbi(io, "x86-windows-gnu");
+        const target = try Target.fromArchOsAbi(io, arena, "x86-windows-gnu");
         try expectFmt("i686-pc-windows-gnu", "{f}", .{target});
     }
 
     {
-        const target = try Target.fromArchOsAbi(io, "x86-linux-gnu");
+        const target = try Target.fromArchOsAbi(io, arena, "x86-linux-gnu");
         try expectFmt("i686-unknown-linux-gnu", "{f}", .{target});
     }
 
     {
-        const target = try Target.fromArchOsAbi(io, "x86_64-windows-gnu");
+        const target = try Target.fromArchOsAbi(io, arena, "x86_64-windows-gnu");
         try expectFmt("x86_64-pc-windows-gnu", "{f}", .{target});
     }
 }
@@ -462,58 +521,63 @@ test "tier 1" {
 test "tier 2" {
     const expectFmt = std.testing.expectFmt;
     const io = std.testing.io;
+    const gpa = std.testing.allocator;
+
+    var arena_state: std.heap.ArenaAllocator = .init(gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
 
     // https://doc.rust-lang.org/rustc/platform-support.html#tier-2-with-host-tools
 
     {
-        const target = try Target.fromArchOsAbi(io, "aarch64-windows-msvc");
+        const target = try Target.fromArchOsAbi(io, arena, "aarch64-windows-msvc");
         try expectFmt("aarch64-pc-windows-msvc", "{f}", .{target});
     }
 
     {
-        const target = try Target.fromArchOsAbi(io, "aarch64-linux-musl");
+        const target = try Target.fromArchOsAbi(io, arena, "aarch64-linux-musl");
         try expectFmt("aarch64-unknown-linux-musl", "{f}", .{target});
     }
 
     {
-        const target = try Target.fromArchOsAbi(io, "arm-linux-gnueabi");
+        const target = try Target.fromArchOsAbi(io, arena, "arm-linux-gnueabi");
         try expectFmt("arm-unknown-linux-gnueabi", "{f}", .{target});
     }
 
     {
-        const target = try Target.fromArchOsAbi(io, "arm-linux-gnueabihf");
+        const target = try Target.fromArchOsAbi(io, arena, "arm-linux-gnu");
         try expectFmt("arm-unknown-linux-gnueabihf", "{f}", .{target});
     }
 
     // Omitted: armv7-unknown-linux-gnueabihf
 
     {
-        const target = try Target.fromArchOsAbi(io, "loongarch64-linux-gnu");
+        const target = try Target.fromArchOsAbi(io, arena, "loongarch64-linux-gnu");
         try expectFmt("loongarch64-unknown-linux-gnu", "{f}", .{target});
     }
 
     {
-        const target = try Target.fromArchOsAbi(io, "loongarch64-linux-musl");
+        const target = try Target.fromArchOsAbi(io, arena, "loongarch64-linux-musl");
         try expectFmt("loongarch64-unknown-linux-musl", "{f}", .{target});
     }
 
     {
-        const target = try Target.fromArchOsAbi(io, "powerpc-linux-gnu");
+        const target = try Target.fromArchOsAbi(io, arena, "powerpc-linux-gnu");
         try expectFmt("powerpc-unknown-linux-gnu", "{f}", .{target});
     }
 
     {
-        const target = try Target.fromArchOsAbi(io, "powerpc64-linux-gnu");
+        const target = try Target.fromArchOsAbi(io, arena, "powerpc64-linux-gnu");
         try expectFmt("powerpc64-unknown-linux-gnu", "{f}", .{target});
     }
 
     {
-        const target = try Target.fromArchOsAbi(io, "powerpc64le-linux-gnu");
+        const target = try Target.fromArchOsAbi(io, arena, "powerpc64le-linux-gnu");
         try expectFmt("powerpc64le-unknown-linux-gnu", "{f}", .{target});
     }
 
     {
-        const target = try Target.fromQuery(io, try std.Target.Query.parse(.{
+        const target = try Target.fromQuery(io, arena, try std.Target.Query.parse(.{
             .arch_os_abi = "riscv32-freestanding-none",
             .cpu_features = "baseline+i-m-a-f-c",
             .object_format = "elf",
@@ -522,7 +586,7 @@ test "tier 2" {
     }
 
     {
-        const target = try Target.fromQuery(io, try std.Target.Query.parse(.{
+        const target = try Target.fromQuery(io, arena, try std.Target.Query.parse(.{
             .arch_os_abi = "riscv32-freestanding-none",
             .cpu_features = "baseline+i+m-a-f-c",
             .object_format = "elf",
@@ -531,7 +595,7 @@ test "tier 2" {
     }
 
     {
-        const target = try Target.fromQuery(io, try std.Target.Query.parse(.{
+        const target = try Target.fromQuery(io, arena, try std.Target.Query.parse(.{
             .arch_os_abi = "riscv32-freestanding-none",
             .cpu_features = "baseline+i+m+a-f-c",
             .object_format = "elf",
@@ -540,7 +604,7 @@ test "tier 2" {
     }
 
     {
-        const target = try Target.fromQuery(io, try std.Target.Query.parse(.{
+        const target = try Target.fromQuery(io, arena, try std.Target.Query.parse(.{
             .arch_os_abi = "riscv32-freestanding-none",
             .cpu_features = "baseline+i+m-a-f+c",
             .object_format = "elf",
@@ -549,7 +613,7 @@ test "tier 2" {
     }
 
     {
-        const target = try Target.fromQuery(io, try std.Target.Query.parse(.{
+        const target = try Target.fromQuery(io, arena, try std.Target.Query.parse(.{
             .arch_os_abi = "riscv32-freestanding-none",
             .cpu_features = "baseline+i+m+a-f+c",
             .object_format = "elf",
@@ -558,7 +622,7 @@ test "tier 2" {
     }
 
     {
-        const target = try Target.fromQuery(io, try std.Target.Query.parse(.{
+        const target = try Target.fromQuery(io, arena, try std.Target.Query.parse(.{
             .arch_os_abi = "riscv32-freestanding-none",
             .cpu_features = "baseline+i+m+a+f+c",
             .object_format = "elf",
@@ -567,34 +631,34 @@ test "tier 2" {
     }
 
     {
-        const target = try Target.fromArchOsAbi(io, "riscv64-linux-gnu");
+        const target = try Target.fromArchOsAbi(io, arena, "riscv64-linux-gnu");
         try expectFmt("riscv64gc-unknown-linux-gnu", "{f}", .{target});
     }
 
     // https://doc.rust-lang.org/rustc/platform-support.html#tier-2-without-host-tools
 
     {
-        const target = try Target.fromArchOsAbi(io, "aarch64-linux-android");
+        const target = try Target.fromArchOsAbi(io, arena, "aarch64-linux-android");
         try expectFmt("aarch64-linux-android", "{f}", .{target});
     }
 
     {
-        const target = try Target.fromArchOsAbi(io, "arm-linux-android");
+        const target = try Target.fromArchOsAbi(io, arena, "arm-linux-android");
         try expectFmt("arm-linux-androideabi", "{f}", .{target});
     }
 
     {
-        const target = try Target.fromArchOsAbi(io, "arm-linux-musleabihf");
+        const target = try Target.fromArchOsAbi(io, arena, "arm-linux-musl");
         try expectFmt("arm-unknown-linux-musleabihf", "{f}", .{target});
     }
 
     {
-        const target = try Target.fromArchOsAbi(io, "x86-linux-android");
-        try expectFmt("i686-linux-android", "{f}", .{target});
+        const target = try Target.fromArchOsAbi(io, arena, "x86_64-linux-android");
+        try expectFmt("x86_64-linux-android", "{f}", .{target});
     }
 
     {
-        const target = try Target.fromArchOsAbi(io, "wasm32-wasi");
+        const target = try Target.fromArchOsAbi(io, arena, "wasm32-wasi");
         try expectFmt("wasm32-wasip1", "{f}", .{target});
     }
 }
@@ -602,37 +666,102 @@ test "tier 2" {
 test "tier 3" {
     const expectFmt = std.testing.expectFmt;
     const io = std.testing.io;
+    const gpa = std.testing.allocator;
+
+    var arena_state: std.heap.ArenaAllocator = .init(gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
 
     // https://doc.rust-lang.org/rustc/platform-support.html#tier-3
 
     {
-        const target = try Target.fromArchOsAbi(io, "mips-linux-musleabi");
+        const target = try Target.fromArchOsAbi(io, arena, "mips-linux-muslsf");
         try expectFmt("mips-unknown-linux-musl", "{f}", .{target});
     }
 
     {
-        const target = try Target.fromArchOsAbi(io, "mips64-linux-muslabi64");
+        const target = try Target.fromArchOsAbi(io, arena, "mips64-linux-musl");
         try expectFmt("mips64-unknown-linux-muslabi64", "{f}", .{target});
     }
 
     {
-        const target = try Target.fromArchOsAbi(io, "powerpc-linux-musleabihf");
+        const target = try Target.fromArchOsAbi(io, arena, "powerpc-linux-musl");
         try expectFmt("powerpc-unknown-linux-musl", "{f}", .{target});
     }
 
     {
-        const target = try Target.fromArchOsAbi(io, "riscv64-linux-musl");
+        const target = try Target.fromArchOsAbi(io, arena, "riscv64-linux-musl");
         try expectFmt("riscv64gc-unknown-linux-musl", "{f}", .{target});
     }
 
     {
-        const target = try Target.fromArchOsAbi(io, "riscv64-linux-android");
+        const target = try Target.fromArchOsAbi(io, arena, "riscv64-linux-android");
         try expectFmt("riscv64-linux-android", "{f}", .{target});
     }
 
     {
-        const target = try Target.fromArchOsAbi(io, "wasm32-wasi.0.2.0");
+        const target = try Target.fromArchOsAbi(io, arena, "aarch64_be-linux-gnu");
+        try expectFmt("aarch64_be-unknown-linux-gnu", "{f}", .{target});
+    }
+
+    {
+        const target = try Target.fromArchOsAbi(io, arena, "mips64-linux-gnu");
+        try expectFmt("mips64-unknown-linux-gnuabi64", "{f}", .{target});
+    }
+
+    {
+        const target = try Target.fromArchOsAbi(io, arena, "mipsr6-linux-gnu");
+        try expectFmt("mipsisa32r6-unknown-linux-gnu", "{f}", .{target});
+    }
+
+    {
+        const target = try Target.fromArchOsAbi(io, arena, "mips64r6-linux-gnu");
+        try expectFmt("mipsisa64r6-unknown-linux-gnuabi64", "{f}", .{target});
+    }
+
+    {
+        const target = try Target.fromArchOsAbi(io, arena, "x86_64-linux-gnux32");
+        try expectFmt("x86_64-unknown-linux-gnux32", "{f}", .{target});
+    }
+
+    {
+        const target = try Target.fromArchOsAbi(io, arena, "aarch64-linux-ilp32");
+        try expectFmt("aarch64-unknown-linux-gnu_ilp32", "{f}", .{target});
+    }
+
+    {
+        const target = try Target.fromArchOsAbi(io, arena, "csky-linux-gnusf");
+        try expectFmt("csky-unknown-linux-gnuabiv2", "{f}", .{target});
+    }
+
+    {
+        const target = try Target.fromArchOsAbi(io, arena, "csky-linux-gnu");
+        try expectFmt("csky-unknown-linux-gnuabiv2hf", "{f}", .{target});
+    }
+
+    {
+        const target = try Target.fromArchOsAbi(io, arena, "arm-linux-ohos");
+        try expectFmt("arm-unknown-linux-ohos", "{f}", .{target});
+    }
+
+    {
+        const target = try Target.fromArchOsAbi(io, arena, "aarch64-freestanding-eabi");
+        try expectFmt("aarch64-unknown-none-softfloat", "{f}", .{target});
+    }
+
+    {
+        const target = try Target.fromArchOsAbi(io, arena, "loongarch64-freestanding-eabi");
+        try expectFmt("loongarch64-unknown-none-softfloat", "{f}", .{target});
+    }
+
+    {
+        const target = try Target.fromArchOsAbi(io, arena, "wasm32-wasi.0.2.0");
         try expectFmt("wasm32-wasip2", "{f}", .{target});
+    }
+
+    {
+        const target = try Target.fromArchOsAbi(io, arena, "wasm32-wasi.0.3.0");
+        try expectFmt("wasm32-wasip3", "{f}", .{target});
     }
 }
 
